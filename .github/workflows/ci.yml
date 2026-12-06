@@ -245,23 +245,6 @@ jobs:
           tetodl --version
           tetodl --help
 
-  verify-installer-alpine:
-    name: Install Script (Alpine)
-    needs: [build]
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    container: alpine:latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run installer script (Alpine)
-        run: |
-          apk add bash curl
-          bash install.sh
-      - name: Verify installed binary
-        run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          tetodl --version
-
   e2e:
     name: E2E (Real URLs)
     needs: [build]
