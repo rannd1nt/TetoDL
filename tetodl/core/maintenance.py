@@ -113,15 +113,28 @@ def _spawn_updater(old_exe: str, new_exe: str) -> None:
 
     if platform.system() == "Windows":
         bat_path = Path(old_exe).with_suffix(".update.bat")
+        new_dir = str(Path(new_exe).parent)
+        # Use ping instead of timeout (timeout fails without a console/stdin under
+        # CREATE_NO_WINDOW), and retry move until PyInstaller releases the exe lock.
         bat_content = f"""@echo off
-timeout /t 1 /nobreak >nul
-move /y "{new_exe}" "{old_exe}" >nul
-start "" "{old_exe}" --version
-del "%~f0"
+setlocal
+for /L %%i in (1,1,15) do (
+    ping -n 2 127.0.0.1 >nul
+    move /y "{new_exe}" "{old_exe}" >nul 2>&1
+    if not errorlevel 1 goto updated
+)
+goto cleanup
+:updated
+rmdir /q "{new_dir}" >nul 2>&1
+:cleanup
+del "%~f0" >nul 2>&1
 """
-        bat_path.write_text(bat_content)
-        subprocess.Popen(["cmd.exe", "/c", str(bat_path)],
-                         shell=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        bat_path.write_text(bat_content, encoding="utf-8")
+        subprocess.Popen(
+            ["cmd.exe", "/c", str(bat_path)],
+            shell=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     else:
         updater_script = f"""#!/bin/sh
 sleep 1

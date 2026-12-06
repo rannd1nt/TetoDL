@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 
 from tetodl.ui.cli.parser import cli
@@ -26,7 +27,16 @@ class App:
 
         if isinstance(result, (CliDownload, CliSearch)):
             bootstrap.setup_application(force_recheck=result.force_recheck)
-            bootstrap.start_update_checker(self)
+            update_thread = bootstrap.start_update_checker(self)
+            if (
+                not result.session.quiet
+                and sys.stdin.isatty()
+                and not os.environ.get("TETODL_CI")
+            ):
+                update_thread.join(timeout=2.0)
+                if self.update_status:
+                    bootstrap.prompt_cli_ytdlp_update(self.update_status)
+                    self.update_status = None
 
         if isinstance(result, CliSearch):
             from tetodl.core.search import perform_youtube_search
