@@ -1,5 +1,6 @@
 import glob
 import os
+import shutil
 
 try:
     import yt_dlp as yt
@@ -106,7 +107,7 @@ class DownloadStep(PipelineStep[PipelineContext, PipelineContext]):
             "format": fmt,
             "outtmpl": os.path.join(ctx.target_dir, "%(title)s.%(ext)s"),
             "postprocessors": pps,
-            "ffmpeg_location": env.get('ffmpeg_cmd'),
+            "ffmpeg_location": self._resolve_ffmpeg_location(),
             "quiet": True,
             "no_warnings": True,
             "writethumbnail": False,
@@ -147,7 +148,7 @@ class DownloadStep(PipelineStep[PipelineContext, PipelineContext]):
             "format": video_fmt,
             "merge_output_format": config.video_container,
             "outtmpl": os.path.join(ctx.target_dir, "%(title)s.%(ext)s"),
-            "ffmpeg_location": env.get('ffmpeg_cmd'),
+            "ffmpeg_location": self._resolve_ffmpeg_location(),
             "quiet": True,
             "no_warnings": True,
             "logger": QuietLogger(),
@@ -162,6 +163,14 @@ class DownloadStep(PipelineStep[PipelineContext, PipelineContext]):
             "max_sleep_interval": config.jitter_max,
             "cachedir": env.get('ytdlp_cache_dir'),
         }
+
+    @staticmethod
+    def _resolve_ffmpeg_location() -> str | None:
+        """Return an existing ffmpeg path for yt-dlp, or None to fall back to PATH."""
+        cmd = env.get("ffmpeg_cmd")
+        if cmd and os.path.exists(cmd):
+            return cmd
+        return shutil.which(cmd) if cmd else None
 
     @staticmethod
     def _cleanup_partial(target_dir: str, title: str) -> None:

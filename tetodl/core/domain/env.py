@@ -5,10 +5,11 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, asdict
-from ...constants import APP_NAME
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
+
+from ...constants import APP_NAME
 
 EnvKey = Literal[
     "is_termux", "is_wsl", "is_windows", "is_binary", "is_venv",
@@ -117,6 +118,12 @@ class Env:
                 self._data = _EnvData(**raw)
                 self._data.is_binary = getattr(sys, "frozen", False)
                 self._data.is_windows = os.name == "nt"
+                if self._data.is_binary or (
+                    self._data.ffmpeg_cmd != "ffmpeg" and not os.path.exists(self._data.ffmpeg_cmd)
+                ):
+                    self._data.ffmpeg_cmd = self._resolve_ffmpeg_cmd(
+                        self._data.is_termux, self._data.is_windows, self._data.is_binary
+                    )
                 self._detected = True
                 self.initdir()
                 return
@@ -167,19 +174,12 @@ class Env:
         d.is_binary = is_binary
         d.is_venv = is_venv
 
-        binary_dir: Path | None
-        if is_binary:
-            binary_dir = Path(sys.executable).parent
-        else:
-            binary_dir = None
-
         if is_termux:
             base_path = Path("/storage/emulated/0/TetoDL")
             config_dir = base_path
             data_dir = base_path
             cache_dir = base_path
             temp_dir = cache_dir / "temp"
-            ffmpeg_cmd = "/data/data/com.termux/files/usr/bin/ffmpeg"
             spotdl_cmd = "/data/data/com.termux/files/usr/bin/spotdl"
 
         elif is_windows:
@@ -189,15 +189,6 @@ class Env:
             cache_dir = home / ".cache" / APP_NAME
             temp_dir = cache_dir / "temp"
             spotdl_cmd = "spotdl"
-
-            if is_binary:
-                assert binary_dir is not None
-                bundled = binary_dir / "ffmpeg.exe"
-                if not bundled.exists() and hasattr(sys, "_MEIPASS"):
-                    bundled = Path(sys._MEIPASS) / "ffmpeg.exe" # pyright: ignore[reportAttributeAccessIssue]
-                ffmpeg_cmd = str(bundled) if bundled.exists() else "ffmpeg"
-            else:
-                ffmpeg_cmd = shutil.which("ffmpeg") or "ffmpeg"
 
         else:
             xdg_config = os.environ.get("XDG_CONFIG_HOME")
@@ -227,15 +218,6 @@ class Env:
             else:
                 base_path = home / "Downloads" / "TetoDL"
 
-            ffmpeg_system = shutil.which("ffmpeg")
-            if ffmpeg_system:
-                ffmpeg_cmd = ffmpeg_system
-            elif os.path.exists("/usr/bin/ffmpeg"):
-                ffmpeg_cmd = "/usr/bin/ffmpeg"
-            else:
-                ffmpeg_venv = os.path.join(sys.prefix, "bin", "ffmpeg")
-                ffmpeg_cmd = ffmpeg_venv if os.path.exists(ffmpeg_venv) else "ffmpeg"
-
             if is_venv:
                 spotdl_cmd = os.path.join(sys.prefix, "bin", "spotdl")
             else:
@@ -246,6 +228,8 @@ class Env:
                     spotdl_cmd = str(user_local_bin)
                 else:
                     spotdl_cmd = shutil.which("spotdl") or "spotdl"
+
+        ffmpeg_cmd = self._resolve_ffmpeg_cmd(is_termux, is_windows, is_binary)
 
         d.config_dir = str(config_dir)
         d.data_dir = str(data_dir)
@@ -266,6 +250,29 @@ class Env:
         d.default_thumbnail_root = str(base_path / "thumbnails")
 
         return d
+
+    @staticmethod
+    def _resolve_ffmpeg_cmd(is_termux: bool, is_windows: bool, is_binary: bool) -> str:
+        """Resolve ffmpeg executable path dynamically (never rely on stale _MEIPASS cache)."""
+        if is_termux:
+            return "/data/data/com.termux/files/usr/bin/ffmpeg"
+
+        if is_windows:
+            if is_binary:
+                bundled = Path(sys.executable).parent / "ffmpeg.exe"
+                if not bundled.exists() and hasattr(sys, "_MEIPASS"):
+                    bundled = Path(sys._MEIPASS) / "ffmpeg.exe"  # pyright: ignore[reportAttributeAccessIssue]
+                if bundled.exists():
+                    return str(bundled)
+            return shutil.which("ffmpeg") or "ffmpeg"
+
+        ffmpeg_system = shutil.which("ffmpeg")
+        if ffmpeg_system:
+            return ffmpeg_system
+        if os.path.exists("/usr/bin/ffmpeg"):
+            return "/usr/bin/ffmpeg"
+        ffmpeg_venv = os.path.join(sys.prefix, "bin", "ffmpeg")
+        return ffmpeg_venv if os.path.exists(ffmpeg_venv) else "ffmpeg"
 
 
 env = Env()
